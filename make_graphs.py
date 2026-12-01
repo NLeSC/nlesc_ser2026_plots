@@ -6,6 +6,7 @@ import sys
 import os
 import tqdm
 import altair as alt
+import numpy as np
 from pathlib import Path
 from textwrap import wrap
 
@@ -212,6 +213,7 @@ if os.path.exists(calls_file):
     acceptance_rate_variable = 'Acceptance Rate (%)'
     df_yearly_sums[acceptance_rate_variable] = 100 * df_yearly_sums['Acceptances'] / df_yearly_sums['Submissions']
     # Aggregate over 'Year' column and drop the 'Call' column
+    calls_df['Callname'] = calls_df['Call'].copy()
     calls_df['Call'] = calls_df['Call'].apply(lambda x: 'ASDI/ETEC/OEC/CIT' if x in ['ASDI', 'OEC', 'ETEC', 'CIT'] else 'Other')
     df_aggregated = calls_df.groupby(['Year', 'Call'], as_index=False).sum()
     df_aggregated[acceptance_rate_variable] = df_aggregated['Year'].map(df_yearly_sums.set_index('Year')[acceptance_rate_variable])
@@ -245,6 +247,34 @@ if os.path.exists(calls_file):
         dimensions=bar_chart_dimsensions
     )
     chart.save(output_dir / f"calls_multi_bar_chart.{args.format}")
+
+    df_calls_budget = calls_df.groupby(['Year', 'Callname'], as_index=False)[['Submissions', 'Provided']].sum()
+    year_values = sorted(pd.to_numeric(df_calls_budget['Year']).dropna().unique().tolist())
+    df_calls_budget['YearJitter'] = pd.to_numeric(df_calls_budget['Year'], errors='coerce') + np.random.uniform(-0.35, 0.35, size=len(df_calls_budget))
+    print(df_calls_budget['YearJitter'])
+    print(year_values)
+    calls_budget_scatter = alt.Chart(df_calls_budget).mark_circle(opacity=0.8).encode(
+        x=alt.X('YearJitter:Q', title='Year', axis=alt.Axis(values=year_values), scale=alt.Scale(domain=[min(year_values)-1, max(year_values)+1])),
+        y=alt.Y('Provided:Q', title='Call budget (MEUR)'),
+        size=alt.Size('Submissions:Q', scale=alt.Scale(range=[10, 5000]), legend=alt.Legend(title='Number of Submissions')),
+    )
+
+    calls_budget_labels = alt.Chart(df_calls_budget).mark_text(
+        dy=0,
+        fontSize=10
+    ).encode(
+        x=alt.X('YearJitter:Q', title='Year', axis=alt.Axis(values=year_values), scale=alt.Scale(domain=[min(year_values)-1, max(year_values)+1])),
+        y=alt.Y('Provided:Q', title='Call budget (MEUR)'),
+        text=alt.Text('Callname:N')
+    )
+
+    (calls_budget_scatter + calls_budget_labels).properties(
+        title='Call Budget vs Year',
+        width=bar_chart_dimsensions[0],
+        height=bar_chart_dimsensions[1]
+    ).save(output_dir / f"calls_budget_scatter.{args.format}")
+    exit(0)
+
 
     # Make ordered stacked bar chart of applicants
     institute_columns_applied = [col for col in calls_df.columns if col.endswith('Submissions') and col not in ['Submissions', 'Male Submissions', 'Female Submissions', 'NSE Submissions', 'EnvSus Submissions', 'LS Submissions', 'SSH Submissions']]
